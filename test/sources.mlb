@@ -1,0 +1,13 @@
+(* Test executable basis: the markov library (which pulls in the vendored
+   sml-prng generators and sml-matrix) plus the harness, helpers, and suites. *)
+$(SML_LIB)/basis/basis.mlb
+
+../src/markov.mlb
+
+harness.sml
+support.sml
+test_chain.sml
+test_stationary.sml
+test_sampling.sml
+entry.sml
+main.sml

@@ -1,0 +1,11 @@
+(* MLB for the sml-markov library: the vendored sml-prng generators and the
+ * sml-matrix dense linear algebra plus the Markov-chain sources.
+ *
+ * The dependency .mlb files are brought in WITHOUT a `local` wrapper so that
+ * consumers (the test suite, examples) can name the generator structures
+ * (e.g. SplitMix64) and `Matrix` alongside `Markov`. *)
+$(SML_LIB)/basis/basis.mlb
+../lib/github.com/sjqtentacles/sml-prng/prng.mlb
+../lib/github.com/sjqtentacles/sml-matrix/sources.mlb
+markov.sig
+markov.sml

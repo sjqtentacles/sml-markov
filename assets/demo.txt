@@ -1,0 +1,24 @@
+=== sml-markov demo ===========================================
+
+Two-state weather chain  (states: Sunny, Rainy)
+  P = [ [0.9, 0.1]
+        [0.5, 0.5] ]
+
+n-step distribution from Sunny  (start = [1, 0])
+     n      Sunny    Rainy
+     0    1.00000  0.00000
+     1    0.90000  0.10000
+     2    0.86000  0.14000
+     5    0.83504  0.16496
+    10    0.83335  0.16665
+    20    0.83333  0.16667
+
+Stationary distribution  (pi . P = pi)
+  Sunny = 0.833333   Rainy = 0.166667
+  (closed form: [5/6, 1/6] = [0.833333, 0.166667])
+
+Seeded sample path  (SplitMix64 seed 0x20260621, 10000 steps from Sunny)
+   Sunny | ################################################## 8287  (0.8286)
+   Rainy | ########## 1714  (0.1714)
+
+===============================================================
