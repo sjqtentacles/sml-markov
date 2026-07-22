@@ -1,5 +1,7 @@
 # sml-markov
 
+[![CI](https://github.com/sjqtentacles/sml-markov/actions/workflows/ci.yml/badge.svg)](https://github.com/sjqtentacles/sml-markov/actions/workflows/ci.yml)
+
 Discrete-time Markov chains in pure Standard ML — n-step distributions and
 matrix powers, the stationary distribution by power iteration, and **seeded,
 reproducible** trajectory sampling. Built on
