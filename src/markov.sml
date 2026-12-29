@@ -15,7 +15,7 @@ struct
 
   exception Markov of string
 
-  (* tolerance for row-sum validation and convergence *)
+  (* how far below 0 an entry may be and still count as a rounding error *)
   val tol = 1E~9
 
   type chain =
@@ -40,13 +40,15 @@ struct
           (fn r =>
              let val s = List.foldl (op +) 0.0 r
              in
-               if Real.abs (s - 1.0) > 1E~6
+               (* written so that a NaN entry fails it *)
+               if not (Real.abs (s - 1.0) <= 1E~6)
                then raise Markov "each row must sum to 1"
                else if List.exists (fn x => x < ~tol) r
                then raise Markov "transition probabilities must be >= 0"
                else ()
              end)
           rows
+      val rows = List.map (List.map (fn x => if x < 0.0 then 0.0 else x)) rows
     in
       { n = n
       , rows = rows
@@ -91,23 +93,76 @@ struct
       List.hd (Matrix.toRows p)
     end
 
-  (* stationary distribution by power iteration from the uniform start *)
+  (* stationary distribution by GTH elimination (Grassmann, Taksar, Heyman)
+     over the chain's closed class. GTH never subtracts, so it stays accurate
+     when the off-diagonal entries are tiny. *)
   fun stationary (c : chain) =
     let
       val n = #n c
-      val start = List.tabulate (n, fn _ => 1.0 / real n)
-      fun maxDiff (a, b) =
-        List.foldl Real.max 0.0
-          (ListPair.map (fn (x, y) => Real.abs (x - y)) (a, b))
-      fun normalise d =
-        let val s = List.foldl (op +) 0.0 d
-        in List.map (fn x => x / s) d end
-      fun iterate (0, d) = raise Markov "power iteration did not converge"
-        | iterate (k, d) =
-            let val d' = normalise (step c d)
-            in if maxDiff (d, d') <= tol then d' else iterate (k - 1, d') end
+      fun p (i, j) = Vector.sub (Vector.sub (#rowsV c, i), j)
+      val states = List.tabulate (n, fn i => i)
+
+      (* mark in `seen` everything reachable from i along `edge` *)
+      fun visit edge seen i =
+        if Array.sub (seen, i) then ()
+        else
+          ( Array.update (seen, i, true)
+          ; List.app (fn j => if edge (i, j) then visit edge seen j else ())
+              states )
+      fun reach edge i =
+        let val seen = Array.array (n, false)
+        in visit edge seen i; seen end
+      fun fwd (i, j) = p (i, j) > 0.0
+      fun bwd (i, j) = p (j, i) > 0.0
+
+      (* The closed class is unique iff some state is reachable from every
+         state. If there is one, the root of the last tree in a depth-first
+         sweep of the reversed graph is such a state. *)
+      val seen = Array.array (n, false)
+      val root =
+        List.foldl
+          (fn (i, r) =>
+             if Array.sub (seen, i) then r else (visit bwd seen i; i))
+          0 states
+      val () = if Array.all (fn b => b) (reach bwd root) then ()
+               else raise Markov "stationary distribution is not unique"
+      val closed = reach fwd root
+      val idx = Vector.fromList (List.filter (fn i => Array.sub (closed, i)) states)
+
+      val m = Vector.length idx
+      val a = Array.tabulate (m * m, fn k =>
+                p (Vector.sub (idx, k div m), Vector.sub (idx, k mod m)))
+      fun get (i, j) = Array.sub (a, i * m + j)
+      fun set (i, j, x) = Array.update (a, i * m + j, x)
+      fun upto k f = List.app f (List.tabulate (k, fn i => i))
+      fun sumTo k f = List.foldl (op +) 0.0 (List.tabulate (k, f))
+
+      (* censor state k out of the chain on 0..k *)
+      fun eliminate k =
+        if k < 1 then ()
+        else
+          let val s = sumTo k (fn j => get (k, j))
+          in
+            upto k (fn i => set (i, k, get (i, k) / s));
+            upto k (fn i => upto k (fn j =>
+              set (i, j, get (i, j) + get (i, k) * get (k, j))));
+            eliminate (k - 1)
+          end
+      val () = eliminate (m - 1)
+
+      val x = Array.array (m, 1.0)
+      val () = upto (m - 1) (fn k' =>
+        let val k = k' + 1
+        in Array.update (x, k,
+             sumTo k (fn i => Array.sub (x, i) * get (i, k))) end)
+      val total = Array.foldl (op +) 0.0 x
+      val () = if Real.isFinite total then ()
+               else raise Markov "stationary distribution out of real range"
+      val out = Array.array (n, 0.0)
+      val () = upto m (fn k =>
+        Array.update (out, Vector.sub (idx, k), Array.sub (x, k) / total))
     in
-      iterate (100000, start)
+      Array.foldr (op ::) [] out
     end
 
   (* sample the next state from row `i` by inverse-CDF over a uniform draw *)
@@ -118,14 +173,20 @@ struct
                then raise Markov "state index out of range" else ()
       val row = Vector.sub (#rowsV c, i)
       val (u, s') = R.real01 s
-      (* walk the cumulative distribution; clamp to the last state *)
-      fun pick (j, acc) =
-        if j >= n - 1 then n - 1
+      (* walk the cumulative distribution; a row may sum to a
+         little less than 1, so clamp to the last state that can be reached *)
+      fun pick (j, acc, last) =
+        if j >= n then last
         else
-          let val acc' = acc + Vector.sub (row, j)
-          in if u < acc' then j else pick (j + 1, acc') end
+          let
+            val p = Vector.sub (row, j)
+            val acc' = acc + p
+          in
+            if u < acc' then j
+            else pick (j + 1, acc', if p > 0.0 then j else last)
+          end
     in
-      (pick (0, 0.0), s')
+      (pick (0, 0.0, n - 1), s')
     end
 
   fun samplePath c { start, steps } s =
@@ -143,6 +204,7 @@ struct
 
   fun histogram n states =
     let
+      val () = if n < 0 then raise Markov "negative state count" else ()
       val counts = Array.array (n, 0)
       val () =
         List.app

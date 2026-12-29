@@ -3,7 +3,7 @@
 [![CI](https://github.com/sjqtentacles/sml-markov/actions/workflows/ci.yml/badge.svg)](https://github.com/sjqtentacles/sml-markov/actions/workflows/ci.yml)
 
 Discrete-time Markov chains in pure Standard ML — n-step distributions and
-matrix powers, the stationary distribution by power iteration, and **seeded,
+matrix powers, the stationary distribution by direct elimination, and **seeded,
 reproducible** trajectory sampling. Built on
 [`sml-prng`](https://github.com/sjqtentacles/sml-prng) for deterministic
 inverse-CDF sampling and [`sml-matrix`](https://github.com/sjqtentacles/sml-matrix)
@@ -13,7 +13,7 @@ for the dense linear algebra. No FFI, no external dependencies, and
 
 ## Status
 
-- 32 assertions, green on MLton and Poly/ML.
+- 56 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-prng` and `sml-matrix` only; deterministic
   across compilers.
 - Sampling is **pure and seedable**: the generator state is threaded through
@@ -83,7 +83,7 @@ val step        : chain -> real list -> real list           (* dist . P  *)
 val nStep       : chain -> int -> real list -> real list     (* dist . P^n *)
 val powerMatrix : chain -> int -> real list list             (* P^n        *)
 
-(* stationary distribution (power iteration) *)
+(* stationary distribution (GTH elimination) *)
 val stationary  : chain -> real list
 
 (* seeded trajectory sampling (thread the generator state) *)
@@ -103,13 +103,15 @@ default `structure Markov = MarkovFn (SplitMix64)`, so its `rng` is
 
 - A `chain` is built from a **square, row-stochastic** matrix: each row sums to
   1 (within `1e-6`) and entries are non-negative; otherwise `fromMatrix` raises
-  `Markov`.
+  `Markov`. An entry in `[-1e-9, 0)` counts as a rounding error and is stored
+  as 0.
 - Distributions are **row vectors**; `step`/`nStep` post-multiply by `P` and
   `Pⁿ` through the vendored `Matrix` (a distribution is a 1 x n matrix, `Pⁿ` is
   repeated `Matrix.mul`).
-- `stationary` runs power iteration from the uniform start until the change is
-  below `1e-9`; for an irreducible aperiodic chain this converges to the unique
-  stationary vector.
+- `stationary` solves for the distribution directly (GTH elimination), so
+  periodic and slowly mixing chains work too. It is unique exactly when the
+  chain has a single closed class of states (every irreducible chain does);
+  otherwise `stationary` raises `Markov`.
 - Sampling uses **inverse-CDF** over the current state's row with a uniform
   `R.real01` draw; `samplePath` returns `steps + 1` states (the start plus each
   transition). Same seed ⇒ identical trajectory.
@@ -129,7 +131,8 @@ make clean
 Both compilers run the same strict-TDD suite, seeded with closed-form vectors:
 the two-state chain `P = [[0.9,0.1],[0.5,0.5]]` with hand-computed
 `P² = [[0.86,0.14],[0.70,0.30]]` and stationary `[5/6, 1/6]`; doubly-stochastic
-2×2/3×3 and a cyclic chain whose stationary distribution is uniform;
+2×2/3×3 and a cyclic chain whose stationary distribution is uniform; periodic, slowly
+mixing and reducible chains;
 inverse-CDF sampling on deterministic (absorbing / swap) rows; seed
 reproducibility; and a 100 000-step seeded path whose empirical frequencies
 approach `[5/6, 1/6]` within a loose tolerance.
