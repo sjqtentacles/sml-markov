@@ -13,7 +13,7 @@ for the dense linear algebra. No FFI, no external dependencies, and
 
 ## Status
 
-- 56 assertions, green on MLton and Poly/ML.
+- 63 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-prng` and `sml-matrix` only; deterministic
   across compilers.
 - Sampling is **pure and seedable**: the generator state is threaded through
@@ -111,7 +111,7 @@ default `structure Markov = MarkovFn (SplitMix64)`, so its `rng` is
 - `stationary` solves for the distribution directly (GTH elimination), so
   periodic and slowly mixing chains work too. It is unique exactly when the
   chain has a single closed class of states (every irreducible chain does);
-  otherwise `stationary` raises `Markov`.
+  with several, the result is the long-run distribution from a uniform start.
 - Sampling uses **inverse-CDF** over the current state's row with a uniform
   `R.real01` draw; `samplePath` returns `steps + 1` states (the start plus each
   transition). Same seed ⇒ identical trajectory.

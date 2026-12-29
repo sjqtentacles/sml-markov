@@ -75,13 +75,31 @@ struct
                  [0.0, 0.5, 0.5]
       val () = checkPi "absorbing first state"
                  [[1.0, 0.0], [0.5, 0.5]] [1.0, 0.0]
-      fun notUnique rows =
-        (ignore (M.stationary (M.fromMatrix rows)); false)
-        handle M.Markov _ => true
-      val () = Harness.check "identity raises Markov"
-                 (notUnique [[1.0, 0.0], [0.0, 1.0]])
-      val () = Harness.check "two absorbing states raise Markov"
-                 (notUnique [[1.0, 0.0, 0.0], [0.5, 0.0, 0.5], [0.0, 0.0, 1.0]])
+      (* several: the long-run distribution from a uniform start *)
+      val () = checkPi "identity" [[1.0, 0.0], [0.0, 1.0]] [0.5, 0.5]
+      val () = checkPi "two absorbing states"
+                 [[1.0, 0.0, 0.0], [0.5, 0.0, 0.5], [0.0, 0.0, 1.0]]
+                 [0.5, 0.0, 0.5]
+      (* gambler's ruin, up 0.6: P(ruin from i) = (r^i - r^4) / (1 - r^4), r = 2/3 *)
+      val () = checkPi "gambler's ruin"
+                 [[1.0, 0.0, 0.0, 0.0, 0.0], [0.4, 0.0, 0.6, 0.0, 0.0],
+                  [0.0, 0.4, 0.0, 0.6, 0.0], [0.0, 0.0, 0.4, 0.0, 0.6],
+                  [0.0, 0.0, 0.0, 0.0, 1.0]]
+                 [131.0 / 325.0, 0.0, 0.0, 0.0, 194.0 / 325.0]
+      val () = checkPi "a two-state class and an absorbing state"
+                 [[0.5, 0.5, 0.0, 0.0], [0.25, 0.75, 0.0, 0.0],
+                  [0.1, 0.1, 0.5, 0.3], [0.0, 0.0, 0.0, 1.0]]
+                 [0.2, 0.4, 0.0, 0.4]
+
+      (* up 0.9, down 0.1: weights grow as 9^i, past the largest real *)
+      val () = Harness.section "weights beyond the range of a real"
+      fun walk n = List.tabulate (n, fn i => List.tabulate (n, fn j =>
+        if j = Int.min (i + 1, n - 1) then 0.9
+        else if j = Int.max (i - 1, 0) then 0.1 else 0.0))
+      val tail = List.drop (M.stationary (M.fromMatrix (walk 400)), 398)
+                 handle M.Markov _ => []
+      val () = checkListApproxTol 1E~12 "biased walk on 400 states"
+                 ([8.0 / 81.0, 8.0 / 9.0], tail)
     in
       ()
     end

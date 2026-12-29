@@ -44,7 +44,9 @@ sig
 
   (* The stationary distribution π (π · P = π, Σπ = 1), solved directly, so
      periodic and slowly mixing chains are fine. It is unique exactly when the
-     chain has a single closed class of states; raises `Markov` otherwise. *)
+     chain has a single closed class of states. With several, the result is the
+     long-run distribution from a uniform start: each class weighted by the
+     probability of ending in it. *)
   val stationary  : chain -> real list
 
   (* --- seeded trajectory sampling (thread the generator state) --- *)

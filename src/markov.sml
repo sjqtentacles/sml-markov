@@ -94,8 +94,8 @@ struct
     end
 
   (* stationary distribution by GTH elimination (Grassmann, Taksar, Heyman)
-     over the chain's closed class. GTH never subtracts, so it stays accurate
-     when the off-diagonal entries are tiny. *)
+     over each closed class. GTH never subtracts, so it stays accurate when the
+     off-diagonal entries are tiny. *)
   fun stationary (c : chain) =
     let
       val n = #n c
@@ -114,54 +114,118 @@ struct
         in visit edge seen i; seen end
       fun fwd (i, j) = p (i, j) > 0.0
       fun bwd (i, j) = p (j, i) > 0.0
+      fun members set = List.filter (fn i => Array.sub (set, i)) states
 
-      (* The closed class is unique iff some state is reachable from every
-         state. If there is one, the root of the last tree in a depth-first
-         sweep of the reversed graph is such a state. *)
+      (* The root of the last tree in a depth-first sweep of the reversed graph
+         lies in a closed class. *)
       val seen = Array.array (n, false)
       val root =
         List.foldl
           (fn (i, r) =>
              if Array.sub (seen, i) then r else (visit bwd seen i; i))
           0 states
-      val () = if Array.all (fn b => b) (reach bwd root) then ()
-               else raise Markov "stationary distribution is not unique"
-      val closed = reach fwd root
-      val idx = Vector.fromList (List.filter (fn i => Array.sub (closed, i)) states)
 
-      val m = Vector.length idx
-      val a = Array.tabulate (m * m, fn k =>
-                p (Vector.sub (idx, k div m), Vector.sub (idx, k mod m)))
-      fun get (i, j) = Array.sub (a, i * m + j)
-      fun set (i, j, x) = Array.update (a, i * m + j, x)
-      fun upto k f = List.app f (List.tabulate (k, fn i => i))
-      fun sumTo k f = List.foldl (op +) 0.0 (List.tabulate (k, f))
+      fun sum f js = List.foldl (fn (j, acc) => acc + f j) 0.0 js
 
-      (* censor state k out of the chain on 0..k *)
-      fun eliminate k =
-        if k < 1 then ()
-        else
-          let val s = sumTo k (fn j => get (k, j))
-          in
-            upto k (fn i => set (i, k, get (i, k) / s));
-            upto k (fn i => upto k (fn j =>
-              set (i, j, get (i, j) + get (i, k) * get (k, j))));
-            eliminate (k - 1)
-          end
-      val () = eliminate (m - 1)
+      (* The stationary distribution of one closed class, as (state, value). *)
+      fun solveClass class =
+        let
+          val idx = Vector.fromList class
+          val m = Vector.length idx
+          val a = Array.tabulate (m * m, fn k =>
+                    p (Vector.sub (idx, k div m), Vector.sub (idx, k mod m)))
+          fun get (i, j) = Array.sub (a, i * m + j)
+          fun set (i, j, x) = Array.update (a, i * m + j, x)
+          fun upto k f = List.app f (List.tabulate (k, fn i => i))
+          fun sumTo k f = List.foldl (op +) 0.0 (List.tabulate (k, f))
 
-      val x = Array.array (m, 1.0)
-      val () = upto (m - 1) (fn k' =>
-        let val k = k' + 1
-        in Array.update (x, k,
-             sumTo k (fn i => Array.sub (x, i) * get (i, k))) end)
-      val total = Array.foldl (op +) 0.0 x
-      val () = if Real.isFinite total then ()
-               else raise Markov "stationary distribution out of real range"
+          (* censor state k out of the chain on 0..k *)
+          fun eliminate k =
+            if k < 1 then ()
+            else
+              let val s = sumTo k (fn j => get (k, j))
+              in
+                upto k (fn i => set (i, k, get (i, k) / s));
+                upto k (fn i => upto k (fn j =>
+                  set (i, j, get (i, j) + get (i, k) * get (k, j))));
+                eliminate (k - 1)
+              end
+          val () = eliminate (m - 1)
+
+          val x = Array.array (m, 1.0)
+          val () = upto (m - 1) (fn k' =>
+            let
+              val k = k' + 1
+              val v = sumTo k (fn i => Array.sub (x, i) * get (i, k))
+            in
+              Array.update (x, k, v);
+              (* rescale: the weights of a long biased walk span more than the
+                 range of a real *)
+              if v > 1E100
+              then upto (k + 1) (fn i => Array.update (x, i, Array.sub (x, i) / v))
+              else ()
+            end)
+          val total = Array.foldl (op +) 0.0 x
+          val () = if Real.isFinite total then ()
+                   else raise Markov "stationary distribution out of real range"
+        in
+          List.tabulate (m, fn k => (Vector.sub (idx, k), Array.sub (x, k) / total))
+        end
+
       val out = Array.array (n, 0.0)
-      val () = upto m (fn k =>
-        Array.update (out, Vector.sub (idx, k), Array.sub (x, k) / total))
+      fun place w class =
+        List.app (fn (i, v) => Array.update (out, i, w * v)) (solveClass class)
+
+      (* Several closed classes: weigh each by the probability of ending in it
+         from a uniform start. Take the transient states out one at a time,
+         handing the mass and the incoming edges of each to its successors. *)
+      fun several () =
+        let
+          val reachV = Vector.tabulate (n, reach fwd)
+          fun reaches (i, j) = Array.sub (Vector.sub (reachV, i), j)
+          fun recurrent i =
+            List.all (fn j => not (reaches (i, j)) orelse reaches (j, i)) states
+          val (closed, transient) = List.partition recurrent states
+
+          val q = Array.tabulate (n * n, fn k => p (k div n, k mod n))
+          val mass = Array.array (n, 1.0 / real n)
+          fun get (i, j) = Array.sub (q, i * n + j)
+          fun remove [] = ()
+            | remove (k :: rest) =
+                let
+                  val live = closed @ rest
+                  val s = sum (fn j => get (k, j)) live
+                  fun share j = get (k, j) / s
+                in
+                  List.app (fn j =>
+                    Array.update (mass, j,
+                      Array.sub (mass, j) + Array.sub (mass, k) * share j)) live;
+                  List.app (fn i =>
+                    if get (i, k) > 0.0
+                    then List.app (fn j =>
+                           Array.update (q, i * n + j,
+                             get (i, j) + get (i, k) * share j)) live
+                    else ()) rest;
+                  remove rest
+                end
+          val () = remove transient
+
+          fun classes [] = ()
+            | classes (i :: rest) =
+                let val (own, others) =
+                      List.partition (fn j => reaches (i, j)) (i :: rest)
+                in place (sum (fn j => Array.sub (mass, j)) own) own;
+                   classes others end
+        in
+          classes closed;
+          if Real.isFinite (Array.foldl (op +) 0.0 out) then ()
+          else raise Markov "stationary distribution out of real range"
+        end
     in
+      (* one closed class iff every state can reach the root *)
+      if Array.all (fn b => b) (reach bwd root)
+      then place 1.0 (members (reach fwd root))
+      else several ();
       Array.foldr (op ::) [] out
     end
 
