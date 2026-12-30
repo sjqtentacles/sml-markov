@@ -24,6 +24,20 @@ struct
                  (fn () => M.fromMatrix [[1.2, ~0.2], [0.5, 0.5]])
       val () = Harness.checkRaises "empty matrix raises"
                  (fn () => M.fromMatrix [])
+      fun rejected rows =
+        (ignore (M.fromMatrix rows); false) handle M.Markov _ => true
+      val nan = 0.0 / 0.0
+      val () = Harness.check "NaN entry raises Markov"
+                 (rejected [[nan, 0.0], [0.0, 1.0]]
+                  andalso rejected [[0.0, 1.0], [1.0, nan]])
+      val () = Harness.check "infinite entry raises Markov"
+                 (rejected [[Real.posInf, Real.negInf], [0.0, 1.0]])
+      val () = Harness.check "rounding-error negative is stored as 0"
+                 (case M.matrix (M.fromMatrix [[1.0 + 5E~10, ~5E~10], [0.5, 0.5]]) of
+                    [[_, x], _] => Real.== (x, 0.0)
+                  | _ => false)
+      val () = Harness.check "negative beyond 1e-9 raises Markov"
+                 (rejected [[1.0 + 2E~9, ~2E~9], [0.5, 0.5]])
 
       val () = Harness.section "one-step propagation"
       val () = checkListApprox "[1,0] . P = row 0"

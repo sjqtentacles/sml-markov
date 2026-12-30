@@ -28,6 +28,10 @@ struct
                  (0, #1 (M.sampleNext swap 1 (seeded 0w7)))
       val () = Harness.checkRaises "sampleNext out-of-range raises"
                  (fn () => M.sampleNext p 5 (seeded 0w1))
+      (* this seed's first draw is 0.99999985, above the row's sum *)
+      val short = M.fromMatrix [[0.9999995, 0.0], [0.0, 1.0]]
+      val () = Harness.checkInt "a zero-probability last state is never drawn"
+                 (0, #1 (M.sampleNext short 0 (seeded 0w2866022)))
 
       val () = Harness.section "reproducibility"
       val (path1, _) = M.samplePath p { start = 0, steps = 20 } (seeded 0w20260621)
@@ -42,6 +46,14 @@ struct
       val () = Harness.checkIntList "histogram counts" ([4, 3], M.histogram 2 states)
       val () = checkListApprox "empirical frequencies"
                  ([4.0 / 7.0, 3.0 / 7.0], M.empirical 2 states)
+
+      fun badCount f =
+        (ignore (f ()); false) handle M.Markov _ => true | _ => false
+      val () = Harness.check "histogram ~1 raises Markov"
+                 (badCount (fn () => M.histogram ~1 []))
+      val () = Harness.check "empirical ~1 raises Markov"
+                 (badCount (fn () => M.empirical ~1 []))
+      val () = Harness.checkIntList "histogram 0 []" ([], M.histogram 0 [])
 
       val () = Harness.section "law of large numbers"
       val (longPath, _) =

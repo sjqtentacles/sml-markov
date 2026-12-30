@@ -6,8 +6,8 @@
 
    A chain is built from a row-stochastic transition matrix (each row sums to
    1). Distribution propagation and matrix powers go through the vendored dense
-   linear algebra (`sml-matrix`); the stationary distribution is found by power
-   iteration; trajectories are sampled by inverse-CDF lookup with a generator
+   linear algebra (`sml-matrix`); the stationary distribution is found by a
+   direct elimination; trajectories are sampled by inverse-CDF lookup with a generator
    state threaded through every step. *)
 
 signature MARKOV =
@@ -23,7 +23,8 @@ sig
   (* --- construction --- *)
 
   (* Build a chain from a square, row-stochastic matrix (n x n, each row sums
-     to 1 within tolerance, entries >= 0). Raises `Markov` otherwise. *)
+     to 1 within tolerance, entries >= 0). Raises `Markov` otherwise. An entry
+     in [-1e-9, 0), i.e. a rounding error, is stored as 0. *)
   val fromMatrix : real list list -> chain
   (* Number of states. *)
   val size       : chain -> int
@@ -41,8 +42,11 @@ sig
 
   (* --- stationary distribution --- *)
 
-  (* The stationary distribution π (π · P = π, Σπ = 1) by power iteration to
-     convergence. Raises `Markov` if iteration fails to converge. *)
+  (* The stationary distribution π (π · P = π, Σπ = 1), solved directly, so
+     periodic and slowly mixing chains are fine. It is unique exactly when the
+     chain has a single closed class of states. With several, the result is the
+     long-run distribution from a uniform start: each class weighted by the
+     probability of ending in it. *)
   val stationary  : chain -> real list
 
   (* --- seeded trajectory sampling (thread the generator state) --- *)
@@ -54,7 +58,8 @@ sig
      the visited states (length steps + 1, including the start) and the
      successor generator state. *)
   val samplePath  : chain -> { start : int, steps : int } -> rng -> int list * rng
-  (* Per-state visit counts of a state list over an n-state space. *)
+  (* Per-state visit counts of a state list over an n-state space.
+     Raises `Markov` if n < 0 or a state is out of range. *)
   val histogram   : int -> int list -> int list
   (* Empirical distribution (visit frequencies) of a state list. *)
   val empirical   : int -> int list -> real list
